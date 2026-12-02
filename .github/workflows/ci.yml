@@ -1,0 +1,47 @@
+name: QA portfolio tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: ${{ matrix.suite }} tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [Selenium, Playwright, Api]
+    env:
+      HEADLESS: "true"
+      STORY_MODE: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - if: matrix.suite == 'Selenium'
+        uses: browser-actions/setup-firefox@v1
+      - name: Build
+        run: dotnet build tests/${{ matrix.suite }}/${{ matrix.suite }}.csproj -c Release
+      - name: Install Chromium
+        if: matrix.suite == 'Playwright'
+        run: pwsh tests/Playwright/bin/Release/net8.0/playwright.ps1 install --with-deps chromium
+      - name: Run tests
+        run: dotnet test tests/${{ matrix.suite }}/${{ matrix.suite }}.csproj -c Release --no-build --logger "trx;LogFileName=results.trx" --results-directory "$GITHUB_WORKSPACE/TestResults/${{ matrix.suite }}"
+      - name: Report actual results
+        if: always()
+        run: python3 scripts/trx-summary.py "TestResults/${{ matrix.suite }}" "${{ matrix.suite }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.suite }}-results
+          path: |
+            TestResults/${{ matrix.suite }}/
+            tests/${{ matrix.suite }}/**/artifacts/
+            artifacts/
+          if-no-files-found: warn
